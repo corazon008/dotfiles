@@ -50,20 +50,7 @@ MENU_CLOSE_DELAY="0.6"
 # Screenshot Editor
 export GRIMBLAST_EDITOR="$(cat ~/.config/ml4w/settings/screenshot-editor)"
 
-# Quick instant mode: full screen
-take_instant_full() {
-    grim -t "$image_format" "$NAME" && notify_user \
-        --a "${APP_NAME}" \
-        --i "${NOTIFICATION_ICON}" \
-        --s "Screenshot saved" \
-        --m "$screenshot_folder/$NAME" \
-        --t 1000
-
-    [[ -f "$HOME/$NAME" && -d "$screenshot_folder" && -w "$screenshot_folder" ]] && mv "$HOME/$NAME" "$screenshot_folder/"
-}
-
-# Quick instant mode: area selection
-take_instant_area() {
+take_instant_area_copy() {
     local pid_picker region
 
     # freeze screen for region selection
@@ -81,15 +68,13 @@ take_instant_area() {
     trap - EXIT
 
     # capture and notify
-    grim -g "$region" -t "$image_format" "$NAME" && notify_user \
+    (set -o pipefail; grim -g "$region" -t png - | wl-copy --type image/png) && notify_user \
         --a "${APP_NAME}" \
         --i "${NOTIFICATION_ICON}" \
-        --s "Screenshot saved" \
-        --m "$screenshot_folder/$NAME" \
+        --s "Screenshot copied to clipboard" \
+        --m "" \
         --t 1000
-    [[ -f "$HOME/$NAME" && -d "$screenshot_folder" && -w "$screenshot_folder" ]] && mv "$HOME/$NAME" "$screenshot_folder/"
 }
-
 
 # Options
 option_1="Immediate"
@@ -273,11 +258,9 @@ timer() {
 # take shots
 takescreenshot() {
     sleep "$MENU_CLOSE_DELAY"
-    grimblast --notify "$option_chosen" --filetype "$image_format" "$option_type_screenshot" $NAME
-    if [ -f $HOME/$NAME ]; then
-        if [ -d $screenshot_folder ]; then
-            mv $HOME/$NAME $screenshot_folder/
-        fi
+    grimblast --notify "$option_chosen" --filetype "$image_format" "$option_type_screenshot" "$HOME/$NAME" || return
+    if [[ -f "$HOME/$NAME" && -d "$screenshot_folder" ]]; then
+        mv -- "$HOME/$NAME" "$screenshot_folder/"
     fi
 }
 
@@ -311,17 +294,19 @@ run_cmd() {
 }
 
 # Handle instant flags
-if [[ "$1" == "--instant" ]]; then
-    option_chosen="copysave"
-    option_type_screenshot="screen"
-    takescreenshot
-    exit 0
-elif [[ "$1" == "--instant-area" ]]; then
-    option_chosen="copysave"
-    option_type_screenshot="area"
-    takescreenshot
-    exit 0
-fi
+case "$1" in
+    --instant|--instant-area)
+        option_type_screenshot="screen"
+        [[ "$1" == "--instant-area" ]] && option_type_screenshot="area"
+        # grimblast requires PNG for clipboard operations.
+        NAME="${NAME%.*}.png"
+        quick_copy_save
+        ;;
+    --instant-area-copy)
+        take_instant_area_copy
+        exit $?
+        ;;
+esac
 
 # Actions
 type_screenshot_run
